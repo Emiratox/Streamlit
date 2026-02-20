@@ -1,0 +1,6 @@
+# Date Mapping for Misnamed Files
+# Format: YYYY-MM-DD;FILENAME
+# This file maps actual data dates to their corresponding filenames
+# Use this when filenames don't match the actual date in the data
+
+2025-02-19;VMS_2026_02_19.CSV

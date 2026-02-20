@@ -9,6 +9,8 @@ import streamlit as st
 import plotly.express as px
 from datetime import date
 from time import process_time as pt
+import tempfile
+import shutil
 
 ######### CSS ##########
 st.set_page_config(page_title="FORI Automation", page_icon='logo2.png', layout="wide", initial_sidebar_state="collapsed", menu_items=None)
@@ -41,11 +43,25 @@ with header:
 ######### MAIN ##########
 def main():
     try:
+        # Check if logs are uploaded first
+        if not upload_logs_folder():
+            return  # Exit early if logs not uploaded yet
+        
         st.session_state.progress = 0
         ###SIDEBAR
         #------------------------
         st.session_state.repot_type = st.sidebar.radio('REPORT TYPE', ('VMS', 'ORDERS', 'TRACKING', 'BATTERY', 'ALARM'))
         st.sidebar.write('<p class="small-font">Version: 03.00.00.01</p>', unsafe_allow_html=True)
+        
+        # Add button to re-upload files
+        if st.sidebar.button('Upload New Files'):
+            st.session_state.logs_uploaded = False
+            # Clean up temp directory
+            if os.path.exists(st.session_state.temp_dir):
+                shutil.rmtree(st.session_state.temp_dir)
+            st.session_state.temp_dir = tempfile.mkdtemp()
+            st.session_state.path = {'Logs': st.session_state.temp_dir}
+            st.rerun()
             
         ###INIT
         #------------------------
@@ -202,16 +218,49 @@ def main():
         exception_viewer(e, 1001)
 
 ####### FUNCTIONS #######
+def upload_logs_folder():
+    try:
+        # Initialize session state for uploaded files
+        if 'logs_uploaded' not in st.session_state:
+            st.session_state.logs_uploaded = False
+            st.session_state.temp_dir = tempfile.mkdtemp()
+            st.session_state.path = {'Logs': st.session_state.temp_dir}
+        
+        # Create an uploader for the logs folder
+        if not st.session_state.logs_uploaded:
+            st.info("Please upload your log files (CSV format) to begin.")
+            uploaded_files = st.file_uploader(
+                "Upload Log Files", 
+                type=['csv', 'CSV'],
+                accept_multiple_files=True,
+                key='log_uploader'
+            )
+            
+            if uploaded_files:
+                # Save uploaded files to temp directory
+                for uploaded_file in uploaded_files:
+                    file_path = os.path.join(st.session_state.temp_dir, uploaded_file.name)
+                    with open(file_path, 'wb') as f:
+                        f.write(uploaded_file.getbuffer())
+                
+                st.session_state.logs_uploaded = True
+                st.success(f"Successfully uploaded {len(uploaded_files)} files!")
+                st.rerun()
+            
+            return False
+        
+        return True
+        
+    except Exception as e:
+        exception_viewer(e, 1002)
+        return False
+
 def import_path():
     try:
-        #get paths
-        st.session_state.path = pd.read_csv(
-                'paths.txt',
-                names = ['folder','path'],
-                index_col = ['folder'],
-                delimiter = ';',
-                skipinitialspace = True,
-                )['path'].transpose().to_dict()
+        # For backward compatibility, but now uses temp directory
+        if 'path' not in st.session_state:
+            st.session_state.temp_dir = tempfile.mkdtemp()
+            st.session_state.path = {'Logs': st.session_state.temp_dir}
     except Exception as e:
         exception_viewer(e, 1002)
 
@@ -414,6 +463,7 @@ def check_dates():
             st.session_state.end_index = 0
             st.session_state.start_index = 0
             
+
     except Exception as e:
         exception_viewer(e, 1008)
 
@@ -478,7 +528,7 @@ def analyze_scores(parent, child, min_occ, min_sev):
         m = _.mean()
         s = _.std()
         for column in _.columns.values.tolist():
-            #column = column.replace(" ", "")
+            #column = col.replace(" ", "")
             mm = m[column] #mean for the column
             ss = s[column] #std for the column
             _.where( _ > min_occ, np.NaN, inplace = True)
@@ -668,7 +718,7 @@ def update_sel_bl_dict():
         elif report_type == "ORDERS":
             st.session_state.sel_bl_dict = {   
                     "AgvNumber": st.session_state.AgvNumber_sel_bl,
-                    "AgvType":st.session_state.AgvType_sel_bl,
+                    "AgvType": st.session_state.AgvType_sel_bl,
                     "CurrentJobID": st.session_state.CurrentJobID_sel_bl,
                     "CurrentPlantID": st.session_state.CurrentPlantID_sel_bl,
                     "TransactionType": st.session_state.TransactionType_sel_bl,
@@ -927,7 +977,7 @@ def update_cat_bl_dict():
                     "Topic Name": st.session_state.TopicName_cat_bl,
                     "Volts End": st.session_state.VoltsEnd_cat_bl,
                     "Total Time": st.session_state.TotalTime_cat_bl,     
-            }
+                }
             return ""
         elif report_type == "BATTERY":
             st.session_state.cat_bl_dict = {  
@@ -969,12 +1019,27 @@ def update_cat_bl_dict():
 ######### INIT ITEMS #########
 def do_vms():
      try:
-        _ = pd.Series(os.listdir(st.session_state.path['Logs']))
+        # Check if Logs directory exists and has files
+        if not os.path.exists(st.session_state.path['Logs']):
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        log_files = os.listdir(st.session_state.path['Logs'])
+        if not log_files:
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        _ = pd.Series(log_files)
         st.session_state.log_list = _[ _.str.contains('VMS') & _.str.endswith('.CSV') ].values.tolist()[::-1]
 
-        st.session_state.preset_list = os.listdir('presets')
-        st.session_state.categories_list = os.listdir('categories')
-        st.session_state.replacer_list = os.listdir('replacers')
+        # If no VMS files found, show warning
+        if not st.session_state.log_list:
+            st.warning("No VMS log files found. Please ensure your files follow the naming convention: VMS_YYYY_MM_DD.CSV")
+            return
+
+        st.session_state.preset_list = os.listdir('presets') if os.path.exists('presets') else []
+        st.session_state.categories_list = os.listdir('categories') if os.path.exists('categories') else []
+        st.session_state.replacer_list = os.listdir('replacers') if os.path.exists('replacers') else []
 
         #get categories
         _ = []
@@ -982,7 +1047,7 @@ def do_vms():
             _.append(pd.read_csv(f'categories\\{file}'))
 
         #this is a full list of every defined category
-        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates()
+        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates() if _ else pd.DataFrame()
 
         #generate date ranges from log_list and initialize date_list start and end indexes to 0
         st.session_state.date_list = []
@@ -1110,20 +1175,35 @@ def do_vms():
 
 def do_orders():
      try:
-        _ = pd.Series(os.listdir(st.session_state.path['Logs']))
+        # Check if Logs directory exists and has files
+        if not os.path.exists(st.session_state.path['Logs']):
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        log_files = os.listdir(st.session_state.path['Logs'])
+        if not log_files:
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        _ = pd.Series(log_files)
         st.session_state.log_list = _[ _.str.contains('ORDERS') ].values.tolist()[::-1]
 
-        st.session_state.preset_list = os.listdir('presets')
-        st.session_state.categories_list = os.listdir('categories')
-        st.session_state.replacer_list = os.listdir('replacers')
+        if not st.session_state.log_list:
+            st.warning("No ORDERS log files found.")
+            return
 
-        #Get categories
+        st.session_state.preset_list = os.listdir('presets') if os.path.exists('presets') else []
+        st.session_state.categories_list = os.listdir('categories') if os.path.exists('categories') else []
+        st.session_state.replacer_list = os.listdir('replacers') if os.path.exists('replacers') else []
+
+        #get categories
         _ = []
-        for file in st.session_state.categories_list:
-            _.append(pd.read_csv(f'categories\\{file}'))
+        if st.session_state.categories_list:
+            for file in st.session_state.categories_list:
+                _.append(pd.read_csv(f'categories\\{file}'))
 
         #This is a full list of every defined category
-        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates()
+        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates() if _ else pd.DataFrame()
 
         #Generate date ranges from log_list and initialize date_list start and end indexes to 0
         st.session_state.date_list = []
@@ -1220,20 +1300,35 @@ def do_orders():
 
 def do_tracking():
      try:
-        _ = pd.Series(os.listdir(st.session_state.path['Logs']))
+        # Check if Logs directory exists and has files
+        if not os.path.exists(st.session_state.path['Logs']):
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        log_files = os.listdir(st.session_state.path['Logs'])
+        if not log_files:
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        _ = pd.Series(log_files)
         st.session_state.log_list = _[ _.str.contains('TRACKING') ].values.tolist()[::-1]
 
-        st.session_state.preset_list = os.listdir('presets')
-        st.session_state.categories_list = os.listdir('categories')
-        st.session_state.replacer_list = os.listdir('replacers')
+        if not st.session_state.log_list:
+            st.warning("No TRACKING log files found.")
+            return
+
+        st.session_state.preset_list = os.listdir('presets') if os.path.exists('presets') else []
+        st.session_state.categories_list = os.listdir('categories') if os.path.exists('categories') else []
+        st.session_state.replacer_list = os.listdir('replacers') if os.path.exists('replacers') else []
 
         #Get categories
         _ = []
-        for file in st.session_state.categories_list:
-            _.append(pd.read_csv(f'categories\\{file}'))
+        if st.session_state.categories_list:
+            for file in st.session_state.categories_list:
+                _.append(pd.read_csv(f'categories\\{file}'))
 
         #This is a full list of every defined category
-        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates()
+        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates() if _ else pd.DataFrame()
 
         #Generate date ranges from log_list and initialize date_list start and end indexes to 0
         st.session_state.date_list = []
@@ -1370,20 +1465,35 @@ def do_tracking():
 
 def do_battery():
      try:
-        _ = pd.Series(os.listdir(st.session_state.path['Logs']))
+        # Check if Logs directory exists and has files
+        if not os.path.exists(st.session_state.path['Logs']):
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        log_files = os.listdir(st.session_state.path['Logs'])
+        if not log_files:
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        _ = pd.Series(log_files)
         st.session_state.log_list = _[ _.str.contains('BATTERY') ].values.tolist()[::-1]
 
-        st.session_state.preset_list = os.listdir('presets')
-        st.session_state.categories_list = os.listdir('categories')
-        st.session_state.replacer_list = os.listdir('replacers')
+        if not st.session_state.log_list:
+            st.warning("No BATTERY log files found.")
+            return
+
+        st.session_state.preset_list = os.listdir('presets') if os.path.exists('presets') else []
+        st.session_state.categories_list = os.listdir('categories') if os.path.exists('categories') else []
+        st.session_state.replacer_list = os.listdir('replacers') if os.path.exists('replacers') else []
 
         #Get categories
         _ = []
-        for file in st.session_state.categories_list:
-            _.append(pd.read_csv(f'categories\\{file}'))
+        if st.session_state.categories_list:
+            for file in st.session_state.categories_list:
+                _.append(pd.read_csv(f'categories\\{file}'))
 
         #This is a full list of every defined category
-        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates()
+        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates() if _ else pd.DataFrame()
 
         #Generate date ranges from log_list and initialize date_list start and end indexes to 0
         st.session_state.date_list = []
@@ -1463,8 +1573,8 @@ def do_battery():
             #st.session_state.start_date = st.session_state.date_list[0]
             #st.session_state.end_date = st.session_state.date_list[0]
 
-            st.session_state.usecols = []
             st.session_state.uniques = {}
+            st.session_state.usecols = []
 
             #Plots
             st.session_state.plot_bar_0_0 = px.bar([[0],[0]])
@@ -1480,20 +1590,35 @@ def do_battery():
 
 def do_alarm():
      try:
-        _ = pd.Series(os.listdir(st.session_state.path['Logs']))
+        # Check if Logs directory exists and has files
+        if not os.path.exists(st.session_state.path['Logs']):
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        log_files = os.listdir(st.session_state.path['Logs'])
+        if not log_files:
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        _ = pd.Series(log_files)
         st.session_state.log_list = _[ _.str.contains('ALARM') ].values.tolist()[::-1]
 
-        st.session_state.preset_list = os.listdir('presets')
-        st.session_state.categories_list = os.listdir('categories')
-        st.session_state.replacer_list = os.listdir('replacers')
+        if not st.session_state.log_list:
+            st.warning("No ALARM log files found.")
+            return
+
+        st.session_state.preset_list = os.listdir('presets') if os.path.exists('presets') else []
+        st.session_state.categories_list = os.listdir('categories') if os.path.exists('categories') else []
+        st.session_state.replacer_list = os.listdir('replacers') if os.path.exists('replacers') else []
 
         #get categories
         _ = []
-        for file in st.session_state.categories_list:
-            _.append(pd.read_csv(f'categories\\{file}'))
+        if st.session_state.categories_list:
+            for file in st.session_state.categories_list:
+                _.append(pd.read_csv(f'categories\\{file}'))
 
         #this is a full list of every defined category
-        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates()
+        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates() if _ else pd.DataFrame()
 
         #generate date ranges from log_list and initialize date_list start and end indexes to 0
         st.session_state.date_list = []
@@ -1504,7 +1629,7 @@ def do_alarm():
         #make blank frames, lists, and dictionaries for scaling later
         st.session_state.data_master = pd.DataFrame()
         st.session_state.data_filtered = pd.DataFrame()
-        
+
         #This part ONLY runs when the app is first started
         if 'do_alarm' not in st.session_state: 
             st.session_state.do_alarm = True
@@ -1530,10 +1655,10 @@ def do_alarm():
             #st.session_state.start_date = st.session_state.date_list[0]
             #st.session_state.end_date = st.session_state.date_list[0]
 
-            st.session_state.usecols = []
             st.session_state.uniques = {}
+            st.session_state.usecols = {}
 
-            #Plots
+            #plots
             st.session_state.plot_bar_0_0 = px.bar([[0],[0]])
             st.session_state.plot_bar_table_0_0 = pd.DataFrame()
             st.session_state.plot_bar_0_1 = px.bar([[0],[0]])
@@ -1547,20 +1672,35 @@ def do_alarm():
 
 def do_lwt():
      try:
-        _ = pd.Series(os.listdir(st.session_state.path['Logs']))
+        # Check if Logs directory exists and has files
+        if not os.path.exists(st.session_state.path['Logs']):
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        log_files = os.listdir(st.session_state.path['Logs'])
+        if not log_files:
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        _ = pd.Series(log_files)
         st.session_state.log_list = _[ _.str.contains('WILLTOPIC') ].values.tolist()[::-1]
 
-        st.session_state.preset_list = os.listdir('presets')
-        st.session_state.categories_list = os.listdir('categories')
-        st.session_state.replacer_list = os.listdir('replacers')
+        if not st.session_state.log_list:
+            st.warning("No WILLTOPIC log files found.")
+            return
+
+        st.session_state.preset_list = os.listdir('presets') if os.path.exists('presets') else []
+        st.session_state.categories_list = os.listdir('categories') if os.path.exists('categories') else []
+        st.session_state.replacer_list = os.listdir('replacers') if os.path.exists('replacers') else []
 
         #get categories
         _ = []
-        for file in st.session_state.categories_list:
-            _.append(pd.read_csv(f'categories\\{file}'))
+        if st.session_state.categories_list:
+            for file in st.session_state.categories_list:
+                _.append(pd.read_csv(f'categories\\{file}'))
 
         #this is a full list of every defined category
-        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates()
+        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates() if _ else pd.DataFrame()
 
         #generate date ranges from log_list and initialize date_list start and end indexes to 0
         st.session_state.date_list = []
@@ -1573,7 +1713,7 @@ def do_lwt():
         st.session_state.data_filtered = pd.DataFrame()
 
         #This part ONLY runs when the app is first started
-        if 'do_lwt' not in st.session_state: 
+        if 'do_lwt' not in st.session_state:
             st.session_state.do_lwt = True
 
             #This section is necessary to be able to dynamically access session data since the exec function isn't accessible in streamlit
@@ -1585,8 +1725,8 @@ def do_lwt():
             #st.session_state.start_date = st.session_state.date_list[0]
             #st.session_state.end_date = st.session_state.date_list[0]
 
-            st.session_state.usecols = []
             st.session_state.uniques = {}
+            st.session_state.usecols = {}
 
             #plots
             st.session_state.plot_bar_0_0 = px.bar([[0],[0]])
@@ -1598,24 +1738,39 @@ def do_lwt():
             st.session_state.data_anomoly = pd.DataFrame()
 
      except Exception as e:
-         exception_viewer(e)
+         exception_viewer(e, 1024)
 
 def do_motion():
      try:
-        _ = pd.Series(os.listdir(st.session_state.path['Logs']))
+        # Check if Logs directory exists and has files
+        if not os.path.exists(st.session_state.path['Logs']):
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        log_files = os.listdir(st.session_state.path['Logs'])
+        if not log_files:
+            st.warning("No log files found. Please upload files first.")
+            return
+            
+        _ = pd.Series(log_files)
         st.session_state.log_list = _[ _.str.contains('ALARM') ].values.tolist()[::-1]
 
-        st.session_state.preset_list = os.listdir('presets')
-        st.session_state.categories_list = os.listdir('categories')
-        st.session_state.replacer_list = os.listdir('replacers')
+        if not st.session_state.log_list:
+            st.warning("No MOTION log files found.")
+            return
+
+        st.session_state.preset_list = os.listdir('presets') if os.path.exists('presets') else []
+        st.session_state.categories_list = os.listdir('categories') if os.path.exists('categories') else []
+        st.session_state.replacer_list = os.listdir('replacers') if os.path.exists('replacers') else []
 
         #get categories
         _ = []
-        for file in st.session_state.categories_list:
-            _.append(pd.read_csv(f'categories\\{file}'))
+        if st.session_state.categories_list:
+            for file in st.session_state.categories_list:
+                _.append(pd.read_csv(f'categories\\{file}'))
 
         #this is a full list of every defined category
-        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates()
+        st.session_state.categories = pd.concat(_, ignore_index = True,).reset_index(drop = True).drop_duplicates() if _ else pd.DataFrame()
 
         #generate date ranges from log_list and initialize date_list start and end indexes to 0
         st.session_state.date_list = []
@@ -1651,9 +1806,9 @@ def do_motion():
 
             #st.session_state.start_date = st.session_state.date_list[0]
             #st.session_state.end_date = st.session_state.date_list[0]
-            
-            st.session_state.usecols = []
+
             st.session_state.uniques = {}
+            st.session_state.usecols = {}
 
             #plots
             st.session_state.plot_bar_0_0 = px.bar([[0],[0]])
@@ -1672,7 +1827,7 @@ def switch_init():
 
     report_type = st.session_state.repot_type
 
-    import_path()
+    upload_logs_folder()
 
     try:
         if report_type == "VMS":

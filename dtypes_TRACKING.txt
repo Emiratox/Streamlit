@@ -1,0 +1,24 @@
+Time: category
+Avg Travel Amps: category
+Record ID: int8
+Travel Consumed: int8
+Fault Time: int8
+Travel Time: int8
+Work Consumed: int8
+Not Auto Time: int8
+Total Dist cm: int8
+Volts Start: int8
+Ah Start: int8
+Pause Wait Time: int8
+SOC End: int8
+Ah End: int8
+Battery Type: int8
+Time Stamp: category
+AGV ID: int8
+Avg Work Amps: int8
+Table ID: int8
+Work Time: int8
+SOC Start: int8
+Topic Name: category
+Volts End: int8
+Total Time: int8

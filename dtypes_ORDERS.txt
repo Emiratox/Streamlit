@@ -1,0 +1,15 @@
+MessageTime: category
+AgvNumber: int16
+AgvType: int16
+CurrentJobID: int16
+CurrentPlantID: category
+TransactionType: category
+OrderType: category
+OrderPriority: category
+Location_1: Int64
+Location_2: Int64
+CurrentPhase: Int64
+CurrentNodeNumber: int16
+Duration: category
+Creator: category
+TravelPath: category

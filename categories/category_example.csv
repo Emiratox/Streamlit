@@ -1,0 +1,5 @@
+Column,ID,Category
+ErrorDescription,Front Scanner Fault Zone Violated,Scanner
+ErrorDescription,Rear Scanner Fault Zone Violated,Scanner
+AgvNumber,5,Single Digit
+ErrorDescription,Booting up,Useless
